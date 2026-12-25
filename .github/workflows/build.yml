@@ -1,0 +1,101 @@
+name: Outloop APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  V2RAYNG_COMMIT: b6f19bb
+  NDK_VERSION: '30.0.16248370'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Outloop kody
+        uses: actions/checkout@v7
+
+      - name: v2rayNG kody
+        run: |
+          git clone https://github.com/2dust/v2rayNG "$RUNNER_TEMP/app"
+          cd "$RUNNER_TEMP/app"
+          git checkout --detach "$V2RAYNG_COMMIT"
+          git submodule update --init --recursive
+          echo "APP=$RUNNER_TEMP/app" >> "$GITHUB_ENV"
+          echo "CORE_TAG=$(git -C AndroidLibXrayLite describe --tags --exact-match)" >> "$GITHUB_ENV"
+
+      - name: Outloop-y goymak
+        run: python3 tools/apply.py "$APP"
+
+      - name: Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          log-accepted-android-sdk-licenses: false
+          cmdline-tools-version: '14742923'
+          packages: 'platforms;android-37.1 build-tools;37.0.0 platform-tools'
+
+      - name: Android NDK
+        run: |
+          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=0 --install "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Tunel kitaphanasy
+        run: |
+          cd "$APP"
+          bash compile-hevtun.sh
+          cp -r libs V2rayNG/app/
+
+      - name: Xray yadrosy
+        run: |
+          curl -fL --retry 3 -o "$APP/V2rayNG/app/libs/libv2ray.aar" \
+            "https://github.com/2dust/AndroidLibXrayLite/releases/download/$CORE_TAG/libv2ray.aar"
+
+      - name: Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Gol acary
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          KEY="$RUNNER_TEMP/outloop.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KEY"
+            PASS="$KEYSTORE_PASSWORD"
+          else
+            echo "::warning::Hemiselik acar yok, wagtlayyn acar ulanylyar"
+            PASS="$(openssl rand -hex 16)"
+            keytool -genkeypair -keystore "$KEY" -storepass "$PASS" -keypass "$PASS" \
+              -alias outloop -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Outloop"
+          fi
+          echo "::add-mask::$PASS"
+          echo "KEY=$KEY" >> "$GITHUB_ENV"
+          echo "PASS=$PASS" >> "$GITHUB_ENV"
+
+      - name: APK yygnamak
+        run: |
+          cd "$APP/V2rayNG"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          chmod +x gradlew
+          ./gradlew assemblePlaystoreRelease \
+            -PNDK_VERSION="$NDK_VERSION" \
+            "-PABI_FILTERS=arm64-v8a;armeabi-v7a" \
+            -Pandroid.injected.signing.store.file="$KEY" \
+            -Pandroid.injected.signing.store.password="$PASS" \
+            -Pandroid.injected.signing.key.alias=outloop \
+            -Pandroid.injected.signing.key.password="$PASS"
+
+      - name: APK-ni bermek
+        uses: actions/upload-artifact@v7
+        with:
+          name: Outloop-APK
+          path: ${{ runner.temp }}/app/V2rayNG/app/build/outputs/apk/playstore/release/*.apk
+          if-no-files-found: error
