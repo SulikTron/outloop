@@ -31,8 +31,8 @@ shutil.copytree(here / "src" / "res", main / "res", dirs_exist_ok=True)
 edit(
     app / "build.gradle.kts",
     ('applicationId = "com.v2ray.ang"', 'applicationId = "com.outloop.vpn"', 1),
-    ("versionCode = 768", "versionCode = 1", 1),
-    ('versionName = "2.4.8"', 'versionName = "1.0"', 1),
+    ("versionCode = 768", "versionCode = 2", 1),
+    ('versionName = "2.4.8"', 'versionName = "1.1"', 1),
     ('"v2rayNG_${versionName}', '"Outloop_${versionName}', 1),
 )
 for f in main.glob("res/values*/strings.xml"):
@@ -79,6 +79,79 @@ edit(
     ),
 )
 
+# Habarnama rugsady açylyş hereketiniň üstünden däl-de, birigende soralsyn
+edit(
+    code / "ui/mobile/main/MainActivity.kt",
+    ("        checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}\n", "", 1),
+    (
+        "        LauncherManager.startService(this)\n",
+        "        checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}\n"
+        "        LauncherManager.startService(this)\n",
+        1,
+    ),
+)
+
+# Birikip durka gözegçilik: 5 minutlyk täzeleme we beýleki serwere geçmek
+edit(
+    code / "core/CoreServiceManager.kt",
+    (
+        "        launchCore(service, vpnInterface)\n        startNetworkMonitor(service)\n",
+        "        launchCore(service, vpnInterface)\n        startNetworkMonitor(service)\n"
+        "        com.v2ray.ang.outloop.OutloopKeeper.start(service)\n",
+        1,
+    ),
+    (
+        "    fun stopCoreLoop(): Boolean {\n",
+        "    fun stopCoreLoop(): Boolean {\n        com.v2ray.ang.outloop.OutloopKeeper.stop()\n",
+        1,
+    ),
+    (
+        "    /**\n     * Queries and resets all outbound traffic counters",
+        '''    /** Restarts the core in place with the selected profile, also when a previous attempt failed. */
+    internal fun outloopReload(wanted: () -> Boolean): Boolean {
+        if (isReloading) return false
+        val service = getService() ?: return false
+        return try {
+            isReloading = true
+            connectionTestScope.coroutineContext.cancelChildren()
+            if (isRunning()) coreController.stopLoop()
+            if (!wanted()) return false
+            launchCore(service, currentVpnInterface, isReload = true)
+            if (!wanted()) {
+                // The service was stopped while the core was starting.
+                coreController.stopLoop()
+                NotificationManager.cancelNotification()
+                return false
+            }
+            true
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Outloop: reload failed", e)
+            false
+        } finally {
+            isReloading = false
+        }
+    }
+
+    /** Delay through the running core, or -1. */
+    internal fun outloopDelay(): Long {
+        for (second in listOf(false, true)) {
+            if (!isRunning() || isReloading) return -1L
+            val time = try {
+                coreController.measureDelay(SettingsManager.getDelayTestUrl(second))
+            } catch (_: Exception) {
+                -1L
+            }
+            if (time > 0) return time
+        }
+        return -1L
+    }
+
+    /**
+     * Queries and resets all outbound traffic counters''',
+        1,
+    ),
+)
+
 # Trafik we möhlet faýlyň içinden hem okalsyn (Google Drive başlyk ibermeýär)
 edit(
     code / "handler/AngConfigManager.kt",
@@ -86,6 +159,17 @@ edit(
         "            val count = parseConfigViaSub(configText, it.guid, false)\n",
         "            if (usageInfo == null) usageInfo = com.v2ray.ang.outloop.OutloopImport.infoFromBody(configText)\n"
         "            val count = parseConfigViaSub(configText, it.guid, false)\n",
+        1,
+    ),
+    # Her täzelemeden soň: möhletiň soňky güni bolsa habarnama
+    (
+        "    fun updateConfigViaSub(it: SubscriptionCache): SubscriptionUpdateResult {\n",
+        "    fun updateConfigViaSub(it: SubscriptionCache): SubscriptionUpdateResult {\n"
+        "        val result = outloopUpdate(it)\n"
+        "        com.v2ray.ang.outloop.OutloopExpiry.check(it.guid)\n"
+        "        return result\n"
+        "    }\n\n"
+        "    private fun outloopUpdate(it: SubscriptionCache): SubscriptionUpdateResult {\n",
         1,
     ),
 )

@@ -64,6 +64,26 @@ object OutloopImport {
         }
     }
 
+    /** ⟳ düwmesi: kody täzeleýär. @return täzelendimi. */
+    suspend fun refresh(viewModel: MainViewModel, groupId: String): Boolean {
+        val updated = withContext(Dispatchers.IO) { update(groupId) }
+        if (updated) viewModel.setupGroupTab(forceRefresh = true).join()
+        return updated
+    }
+
+    /** VPN öçükkä sessiz täzeleme. Birikip durka muny OutloopKeeper edýär. */
+    suspend fun refreshIfOld(viewModel: MainViewModel, groupId: String, olderThanMs: Long) {
+        val last = withContext(Dispatchers.IO) { MmkvManager.decodeSubscription(groupId)?.lastUpdated }
+            ?: return
+        if (System.currentTimeMillis() - last >= olderThanMs) refresh(viewModel, groupId)
+    }
+
+    fun update(groupId: String): Boolean {
+        val item = MmkvManager.decodeSubscription(groupId) ?: return false
+        if (item.url.isEmpty()) return false
+        return AngConfigManager.updateConfigViaSub(SubscriptionCache(groupId, item)).configCount > 0
+    }
+
     /** @return serwerleriň düşen topary, bolmasa null. */
     private fun add(value: String): String? {
         if (value.isEmpty()) return null

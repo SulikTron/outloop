@@ -6,7 +6,7 @@ Outloop is a modified version of [v2rayNG](https://github.com/2dust/v2rayNG) (GP
 commit `b6f19bb`, with a new interface and subscription import. It runs on
 [Xray-core](https://github.com/XTLS/Xray-core).
 
-- `src/java` - new screens and import code
+- `src/java` - new screens, guide, subscription import, connection keeper, expiry reminder
 - `src/res` - icons and fonts
 - `tools/apply.py` - applies the changes to the v2rayNG source
 - `.github/workflows/build.yml` - builds the APK
